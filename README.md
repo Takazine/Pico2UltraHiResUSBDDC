@@ -1,6 +1,6 @@
 # Pico1DDC
 
-本プロジェクトは、従来のUSB-DDCファームウェアをベースにRP2040（Raspberry Pi Pico）上で動作する、USB Audio Class 1.0準拠のUSBデジタルオーディオコンバータです。USB経由で受信した2ch PCMを音量調整し、32-bit I²Sで出力します。SRC機能を省いてRP2040向けに最適化しました。
+本プロジェクトは、虹色アリスさんのPico2UltraHiResUSBDDCをベースにRP2040（Raspberry Pi Pico）上で動作する、USB Audio Class 1.0準拠のUSBデジタルオーディオコンバータです。USB経由で受信した2ch PCMを音量調整し、32-bit I²Sで出力します。SRC機能を省くなどCPU負荷を低減しRP2040向けに最適化、再生音の高品質化を目指しました。またMCKL出力を追加して対応DACの拡大をはかりました。
 
 ---
 
