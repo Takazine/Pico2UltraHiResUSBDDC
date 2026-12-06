@@ -1,5 +1,7 @@
 /*
 * Copyright (c) 2025 ArqAlice 
+* Modified for RP2040 by Takazine 2026
+* Assisted by GitHub Copilot
 *
 * Released under the MIT license
 * https://opensource.org/licenses/mit-license.php
@@ -15,6 +17,12 @@
 #include "ringbuffer.h"
 #include "ess_specific.h"
 
+#ifndef ENABLE_SRC
+#define ENABLE_SRC 0
+#endif
+
+#define FIXED_HIGH_POWER_MODE (1)
+
 #define CORE1_FIR_MODE_HALF_BAND (0)
 #define CORE1_FIR_MODE_POLYPHASE (1)
 #define CORE1_FIR_MODE_FFT (2)
@@ -22,14 +30,14 @@
 // User Configurable ------------------------------------------------------------------
 
 // Test mode
-#define TEST_MODE (true)
+#define TEST_MODE (false)
 #define TEST_PIN1 (1)
 #define TEST_PIN2 (2)
 
 // String Desc.
-#define MFG_NAME ("ArqAlice")
-#define DEVICE_NAME ("Pico2 UltraHiRes USB-DDC")
-#define WEBSITE_ADDR ("y.tomi0131@gmail.com:")
+#define MFG_NAME ("Takazine")
+#define DEVICE_NAME ("Pico1 USBDDC")
+#define WEBSITE_ADDR ("123456789")
 
 // Faster I2S slew rate
 #define I2S_SLEWRATE_FAST_ENABLE (true)
@@ -50,14 +58,23 @@
 
 // I2S Pin : sideset0:BCLK, sideset1:LRCK (if No Changed)
 #define I2S_SIDESET_CHANGE (false)
+#define I2S_MCLK_PIN (0)
 #define I2S_DATA_PIN (26)
 #define I2S_SIDESET_BASE (27)
+#define LED_FS_44100_PIN (17)
+#define LED_FS_48000_PIN (16)
+#define LED_FS_88200_96000_PIN (25)
 
 // Upsampler control
 // Core0 ratio is for 48k family; 96k uses /2, 192k uses /4 (min 1).
+#if ENABLE_SRC
 #define CORE0_UP_RATIO_HP (8)
 #define CORE0_UP_RATIO_LP (4)
-// Core1 ratio is applied directly (1/2/4 are supported).
+#else
+#define CORE0_UP_RATIO_HP (1)
+#define CORE0_UP_RATIO_LP (1)
+#endif
+// Core1 SRC ratio is retained for the legacy SRC build.
 #define CORE1_UP_RATIO_HP (1)
 #define CORE1_UP_RATIO_LP (1)
 #define DEFAULT_GAIN_RATIO (0.88) // Adjust this according to your filter to avoid clipping.
@@ -86,11 +103,11 @@
 // User Configurable end ------------------------------------------------------------
 
 // システムクロック
-#define SYS_CLOCK_KHZ_44K (336000)
-#define SYS_CLOCK_KHZ_48K (336000)
-#define SYS_CLOCK_KHZ_LP_44K (208000)
-#define SYS_CLOCK_KHZ_LP_48K (208000)
-// 208M8/48k/64 = 67.968->68, 208M8/44k1/64 = 73.979->74
+// Previous RP2350 clock values: 336000 / 208000 kHz.
+#define SYS_CLOCK_KHZ_44K (98000)
+#define SYS_CLOCK_KHZ_48K (96000)
+#define SYS_CLOCK_KHZ_LP_44K (98000)
+#define SYS_CLOCK_KHZ_LP_48K (96000)
 
 // Core Voltage
 //#define V_CORE_HI VREG_VOLTAGE_1_50
@@ -129,7 +146,7 @@
 // original HIGH_POWER settings (336MHz / V_CORE_HI) are restored synchronously
 // BEFORE upsampling runs. USB enumeration is unaffected (clk_usb is
 // independent of sys clock/voltage).
-#define ENABLE_IDLE_DOWN_CLOCK (true)
+#define ENABLE_IDLE_DOWN_CLOCK (false)
 #define IDLE_DOWN_DELAY_US (100000)
 // Housekeeping cadence in the timer ISR via absolute-time gate (500ms, same
 // as the original fixed 250us * 2000 ticks).
@@ -166,7 +183,11 @@
 #define SIZE_EP_BUFFER (512)
 
 // アップサンプリングバッファサイズ
-#define SIZE_UPSAMPLE_CORE0 (8192) // Core0 Upsampling Buffer Size (samples per channel)
+#if ENABLE_SRC
+#define SIZE_UPSAMPLE_CORE0 (8192) // Previous SRC queue capacity, samples per channel
+#else
+#define SIZE_UPSAMPLE_CORE0 (SIZE_EP_BUFFER * 4) // Core0-to-Core1 buffer, samples per channel
+#endif
 
 // DMA転送バッファサイズ 3以上あればよい
 #define DEPTH_DMA_TX_BUFFER (3)
@@ -275,6 +296,7 @@ inline uint16_t ratio_to_bitshift(uint16_t ratio)
 // アップサンプリング倍率取得関数(Core0)
 inline uint16_t get_ratio_upsampling_core0(uint32_t freq)
 {
+#if ENABLE_SRC
 	uint16_t base = is_high_power_mode ? CORE0_UP_RATIO_HP : CORE0_UP_RATIO_LP;
 	uint16_t ratio;
 	switch (freq)
@@ -297,14 +319,22 @@ inline uint16_t get_ratio_upsampling_core0(uint32_t freq)
 	if (ratio == 0)
 		return 1;
 	return ratio;
+#else
+	(void)freq;
+	return 1;
+#endif
 }
 
 inline uint16_t get_ratio_upsampling_core1(void)
 {
+#if ENABLE_SRC
 	uint16_t ratio = is_high_power_mode ? CORE1_UP_RATIO_HP : CORE1_UP_RATIO_LP;
 	if (ratio == 0)
 		return 1;
 	return ratio;
+#else
+	return 1;
+#endif
 }
 
 #endif

@@ -2,13 +2,13 @@
 
 ## 1. Project overview
 
-**Pico2UltraHiResUSBDDC** is a **USB Audio Class 1.0** compliant USB-DDC firmware targeting **RP2350 (Raspberry Pi Pico 2)**.
-The device receives stereo PCM over USB isochronous OUT, performs real-time upsampling, and outputs **32-bit I²S** to an external DAC.
+**Pico1DDC** is a **USB Audio Class 1.0** compliant USB-DDC firmware targeting **RP2040 (Raspberry Pi Pico)**.
+The device receives stereo PCM over USB isochronous OUT, applies volume without SRC, and outputs **32-bit I²S** to an external DAC.
 
 Primary goals:
 - Stable UAC1.0 enumeration and isochronous audio ingestion
 - Low-latency, glitch-free audio pipeline under hard real-time constraints
-- High-quality upsampling using FIR/IIR (CMSIS-DSP)
+- Low-CPU pass-through audio path with two inter-core ring-buffer stages
 - Deterministic I²S output via PIO + DMA
 
 Non-goals (for this repo):
@@ -29,7 +29,8 @@ cd Pico2UltraHiResUSBDDC
 mkdir -p build
 cd build
 cmake .. \
-  -DPICO_BOARD=pico2 \
+  -DPICO_BOARD=pico \
+  -DENABLE_SRC=OFF \
   -DPICO_SDK_FETCH_FROM_GIT=ON \
   -DPICO_SDK_FETCH_FROM_GIT_TAG=2.0.0
 cmake --build . -j
@@ -40,29 +41,29 @@ Windows (PowerShell) example:
 ```powershell
 mkdir build
 cd build
-cmake .. -DPICO_BOARD=pico2 -DPICO_SDK_FETCH_FROM_GIT=ON -DPICO_SDK_FETCH_FROM_GIT_TAG=2.0.0
+cmake .. -DPICO_BOARD=pico -DENABLE_SRC=OFF -DPICO_SDK_FETCH_FROM_GIT=ON -DPICO_SDK_FETCH_FROM_GIT_TAG=2.0.0
 cmake --build .
 ```
 
 Build outputs are under `build/src/`:
-- `Pico2UltraHiResUSBDDC.uf2` (flashable)
-- `Pico2UltraHiResUSBDDC.elf` (debug)
-- `Pico2UltraHiResUSBDDC.bin`
+- `Pico1DDC.uf2` (flashable)
+- `Pico1DDC.elf` (debug)
+- `Pico1DDC.bin`
 
 Notes:
 - If you already have Pico SDK installed, prefer `-DPICO_SDK_PATH=<path>` instead of fetching from Git.
-- The top-level `CMakeLists.txt` adds `-O3` and Cortex-M33 FP options. Avoid changing these unless you understand the timing impact.
+- The Pico SDK selects the RP2040 Cortex-M0+ toolchain; no VFP or Cortex-M33 options are used.
 
 ### 2.2 Flash
 
-1. Hold **BOOTSEL** on Pico 2 while connecting USB.
-2. Copy `build/src/Pico2UltraHiResUSBDDC.uf2` to the mounted drive.
+1. Hold **BOOTSEL** on Pico while connecting USB.
+2. Copy `build/src/Pico1DDC.uf2` to the mounted drive.
 3. The device should enumerate as a standard USB audio device.
 
 ## 3. Repository layout
 
 Top-level:
-- `src/` : firmware sources (Core0/Core1, USB, upsampling, I2S/PIO/DMA)
+- `src/` : firmware sources (Core0/Core1, USB, optional SRC, I2S/PIO/DMA)
 - `CMSIS/` : CMSIS-Core and CMSIS-DSP (vendored)
 - `pico-extras/` : Pico extras (vendored)
 - `lufa/` : LUFA headers used for USB Audio class descriptor structures
@@ -71,8 +72,8 @@ Top-level:
 Important `src/` files:
 - `main.c` : Core0 main; init clocks/IO, starts USB, launches Core1, timer ISR
 - `usb_device_control.c/.h` : USB descriptors and UAC1 control/streaming endpoint handling
-- `upsampling.c/.h` : real-time upsampling processing (Core0 + Core1 stages)
-- `upsampling_coef.c` : filter coefficient tables (generated)
+- `upsampling.c/.h` : pass-through transfer by default; legacy SRC when enabled
+- `upsampling_coef.c` : generated filter coefficients for the optional SRC build
 - `transmit_to_dac.c/.h` : PIO I2S init and DMA TX pipeline (Core1)
 - `i2s.pio` + `i2s_pio_interface.c/.h` : PIO program and helpers
 - `ringbuffer.c/.h` : lock-aware ring buffers between subsystems/cores
@@ -86,8 +87,8 @@ Important `src/` files:
 
 ```
 USB Iso OUT (PCM) -> endpoint handler -> ringbuffer (L/R)
-  -> Core0 upsampling stage(s) -> ringbuffer (to Core1)
-  -> Core1 upsampling stage -> interleaved int32 LR samples
+  -> Core0 pass-through copy -> ringbuffer (to Core1)
+  -> Core1 pass-through -> interleaved int32 LR samples
   -> DMA queue -> PIO TX FIFO -> I²S pins -> external DAC
 ```
 
@@ -96,14 +97,13 @@ USB Iso OUT (PCM) -> endpoint handler -> ringbuffer (L/R)
 - Core0 (main CPU):
   - USB enumeration, UAC1 control requests, isochronous OUT packet parsing
   - Maintains input ring buffers (`buffer_ep_Lch`, `buffer_ep_Rch`)
-  - Executes timer-triggered upsampling work and produces Core1 input buffers
-  - Power-mode switching (Hi/Lo power), clock changes, volume/mute state updates
+  - Copies samples from the USB input ring buffers to the Core1 ring buffers
+  - Fixed high-power mode, family-specific SYSCLK, volume/mute state updates
 
 - Core1:
   - Initializes I²S (PIO) and DMA engine
   - Periodically calls `dma_tx_start()` which:
-    - Pulls upsampled audio from Core0 ring buffers
-    - Runs the final upsampling stage (`upsampling_process_core1`)
+    - Pulls audio from Core0 ring buffers and bypasses SRC by default
     - Packs into a DMA TX ring and keeps the PIO FIFO fed
 
 ### 4.3 Timing / real-time constraints
@@ -125,11 +125,10 @@ Common edits:
   - `I2S_DATA_PIN`, `I2S_SIDESET_BASE` (BCLK/LRCK are sideset)
   - I2C pins: `I2C_SDA`, `I2C_SCL`
   - Optional pins: `DAC_ENABLE_PIN`, `POWER_MODE_SWITCH_PIN`, `DCDC_MODE_PIN`
-- Upsampling behavior:
-  - `BYPASS_CORE1_UPSAMPLING`, `CORE0_UPSAMPLING_192K`, `ENABLE_1536KHZ_OUTPUT`
-  - `DEFAULT_GAIN_RATIO` (important to avoid clipping)
-- Power mode:
-  - `ALWAYS_HIGH_POWER`, `ALWAYS_LOW_POWER`, `V_CORE_HI`, `V_CORE_LO`
+- SRC is disabled by default; `-DENABLE_SRC=ON` restores the legacy DSP pipeline.
+- Ring-buffer capacities are 512 samples/channel for USB input and 1024 samples/channel for Core0/Core1 transfer.
+- Power is fixed high; SYSCLK is 98 MHz for 44.1/88.2 kHz families and 96 MHz for 48/96 kHz families.
+- `DEFAULT_GAIN_RATIO` controls output headroom.
 
 When changing pinouts, ensure the PCB wiring matches and that no pin conflicts exist (PIO, I2C, LED, etc.).
 

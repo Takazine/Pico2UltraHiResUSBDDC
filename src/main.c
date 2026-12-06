@@ -1,6 +1,8 @@
 /*
  * Copyright (c) 2025 ArqAlice
- *
+ * Modified for RP2040 by Takazine 2026
+ * Assisted by GitHub Copilot
+ * 
  * Released under the MIT license
  * https://opensource.org/licenses/mit-license.php
  */
@@ -9,7 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "pico/stdlib.h"
-#include "hardware/uart.h"
 #include "pico/multicore.h"
 #include "hardware/clocks.h"
 #include "hardware/dma.h"
@@ -25,7 +26,6 @@
 #include "transmit_to_dac.h"
 #include "upsampling.h"
 #include "ringbuffer.h"
-#include "debug_with_gpio.h"
 #include "ess_specific.h"
 #include "nonblocking_i2c.h"
 
@@ -52,6 +52,19 @@ RINGBUFFER buffer_ep_Lch;
 RINGBUFFER buffer_ep_Rch;
 RINGBUFFER buffer_upsr_data_Lch_0;
 RINGBUFFER buffer_upsr_data_Rch_0;
+
+static uint32_t sample_rate_led_frequency;
+
+static void update_sample_rate_leds(uint32_t sample_rate)
+{
+	bool led_44100_family = (sample_rate == 44100u) || (sample_rate == 88200u);
+	bool led_48000_family = (sample_rate == 48000u) || (sample_rate == 96000u);
+	gpio_put(LED_FS_44100_PIN, !led_44100_family);
+	gpio_put(LED_FS_48000_PIN, !led_48000_family);
+	bool high_rate = (sample_rate == 88200u) || (sample_rate == 96000u);
+	gpio_put(LED_FS_88200_96000_PIN, !high_rate);
+	sample_rate_led_frequency = sample_rate;
+}
 
 // I2C ring buffer
 I2C_RINGBUFFER i2c_ringbuffer0;
@@ -127,6 +140,7 @@ bool __not_in_flash_func(core0_timer_callback)(struct repeating_timer *t)
 	{
 		next_housekeeping_us = now_us + CORE0_HOUSEKEEPING_US;
 		// パワーモード切り替え
+#if !FIXED_HIGH_POWER_MODE
 		if ((gpio_get(POWER_MODE_SWITCH_PIN) || ALWAYS_HIGH_POWER) && (!ALWAYS_LOW_POWER))
 		{
 			// HiPowerMode
@@ -159,9 +173,7 @@ bool __not_in_flash_func(core0_timer_callback)(struct repeating_timer *t)
 				renew_clock(is_high_power_mode);
 			}
 		}
-
-		gpio_put(ONBOARD_LED_PIN, is_high_power_mode);
-
+#endif
 
 		// 再生停止時にアップサンプリングフラグとバッファをクリアする
 		if ((now_playing == now_playing_old) && (!is_cleared_buffer))
@@ -171,7 +183,9 @@ bool __not_in_flash_func(core0_timer_callback)(struct repeating_timer *t)
 			clear_ringbuffer(&buffer_upsr_data_Lch_0);
 			clear_ringbuffer(&buffer_upsr_data_Rch_0);
 			// clear_i2c_ringbuffer(&i2c_ringbuffer0);
+#if ENABLE_SRC
 			clear_bq_filter_delay();
+#endif
 			// i2c_dma_stop_and_clear();
 			renew_clock(is_high_power_mode);
 			now_playing = 0;
@@ -203,13 +217,13 @@ int main(void)
 		sleep_us(BOOT_WAIT_TIME_US);
 	}
 
-	// 動作電圧とクロックを引き上げる
+	// RP2040 runs at the requested family clock; no voltage scaling is used.
+#if !FIXED_HIGH_POWER_MODE
 	vreg_set_voltage(V_CORE_HI);
 	sleep_ms(2);
+#endif
 	set_sys_clock_khz(SYS_CLOCK_KHZ_44K, true);
 	sleep_us(1);
-
-	stdout_uart_init();
 
 	// テストモード用ピンを有効化
 	if (TEST_MODE)
@@ -232,14 +246,23 @@ int main(void)
 	audio_state.mute = false;
 
 	// パワーモード切り替え用
+#if !FIXED_HIGH_POWER_MODE
 	gpio_init(POWER_MODE_SWITCH_PIN);
 	gpio_set_dir(POWER_MODE_SWITCH_PIN, GPIO_IN);
 	gpio_pull_down(POWER_MODE_SWITCH_PIN);
+#endif
 
-	// オンボードLED点灯用
-	gpio_init(ONBOARD_LED_PIN);
-	gpio_set_dir(ONBOARD_LED_PIN, GPIO_OUT);
-	gpio_put(ONBOARD_LED_PIN, true);
+	// Sample-rate indicator LEDs are active low.
+	gpio_init(LED_FS_44100_PIN);
+	gpio_set_dir(LED_FS_44100_PIN, GPIO_OUT);
+	gpio_put(LED_FS_44100_PIN, true);
+	gpio_init(LED_FS_48000_PIN);
+	gpio_set_dir(LED_FS_48000_PIN, GPIO_OUT);
+	gpio_put(LED_FS_48000_PIN, true);
+	gpio_init(LED_FS_88200_96000_PIN);
+	gpio_set_dir(LED_FS_88200_96000_PIN, GPIO_OUT);
+	gpio_put(LED_FS_88200_96000_PIN, true);
+	update_sample_rate_leds(audio_state.freq);
 
 	// DACチップ制御用I2Cの初期化
 	setup_I2C();
@@ -271,7 +294,9 @@ int main(void)
 		initialize_i2c_ringbuffer(SIZE_I2C_RINGBUFFER, &i2c_ringbuffer0);
 	}
 	// アップサンプリングフィルタを初期化する
+#if ENABLE_SRC
 	init_upsampling_filter();
+#endif
 
 	usb_sound_card_init();
 	sleep_ms(100);
@@ -281,6 +306,9 @@ int main(void)
 	while (true)
 	{
 		// watchdog_update();
+		uint32_t current_sample_rate = audio_state.freq;
+		if (current_sample_rate != sample_rate_led_frequency)
+			update_sample_rate_leds(current_sample_rate);
 
 		// Idle clock-down state machine (HIGH_POWER mode only).
 		// MUST run before upsampling: any pending work restores the original

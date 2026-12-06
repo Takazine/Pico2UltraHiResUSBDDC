@@ -1,6 +1,8 @@
 /*
 * Copyright (c) 2025 ArqAlice 
-*
+* Modified for RP2040 by Takazine 2026
+* Assisted by GitHub Copilot
+* 
 * Released under the MIT license
 * https://opensource.org/licenses/mit-license.php
 */
@@ -100,4 +102,39 @@ void I2S_freq_init(PIO pio, uint sm, pio_sm_config *sm_config, uint offset)
 	sm_config_set_clkdiv(sm_config, div);
 	pio_sm_init(pio, sm, offset, sm_config);
 	pio_sm_set_enabled(pio, sm, true);
+}
+
+static float I2S_MCLK_clkdiv(const pio_sm_config *i2s_sm_config, uint32_t mclk_multiple)
+{
+	uint32_t clkdiv = i2s_sm_config->clkdiv;
+	uint32_t integer = (clkdiv & PIO_SM0_CLKDIV_INT_BITS) >> PIO_SM0_CLKDIV_INT_LSB;
+	uint32_t fraction = (clkdiv & PIO_SM0_CLKDIV_FRAC_BITS) >> PIO_SM0_CLKDIV_FRAC_LSB;
+	float i2s_div = (float)integer + ((float)fraction / 256.0f);
+
+	// I2S uses 128 PIO cycles per frame; the MCLK program toggles every two cycles.
+	return i2s_div * 64.0f / (float)mclk_multiple;
+}
+
+void I2S_MCLK_program_init(PIO pio, uint sm, uint pin, const pio_sm_config *i2s_sm_config, uint32_t mclk_multiple, pio_sm_config *sm_config_out)
+{
+	uint offset = pio_add_program(pio, &audio_i2s_mclk_program);
+	pio_sm_config sm_config = audio_i2s_mclk_program_get_default_config(offset);
+
+	pio_gpio_init(pio, pin);
+	pio_sm_set_consecutive_pindirs(pio, sm, pin, 1, true);
+	sm_config_set_set_pins(&sm_config, pin, 1);
+	float div = I2S_MCLK_clkdiv(i2s_sm_config, mclk_multiple);
+	sm_config_set_clkdiv(&sm_config, div);
+
+	pio_sm_init(pio, sm, offset, &sm_config);
+	pio_sm_set_enabled(pio, sm, true);
+
+	*sm_config_out = sm_config;
+}
+
+void I2S_MCLK_freq_init(PIO pio, uint sm, pio_sm_config *sm_config, const pio_sm_config *i2s_sm_config, uint32_t mclk_multiple)
+{
+	float div = I2S_MCLK_clkdiv(i2s_sm_config, mclk_multiple);
+	sm_config_set_clkdiv(sm_config, div);
+	pio_sm_set_clkdiv(pio, sm, div);
 }

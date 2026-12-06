@@ -89,3 +89,10 @@ L2:
     out pins, 1     side 0b00
     nop             side 0b10
 
+
+.program audio_i2s_mclk
+.wrap_target
+    set pins, 1
+    set pins, 0
+.wrap
+

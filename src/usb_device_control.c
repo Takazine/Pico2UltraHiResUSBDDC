@@ -1,6 +1,8 @@
 /*
  * Copyright (c) 2025 ArqAlice
- *
+ * Modified for RP2040 by Takazine 2026
+ * Assisted by GitHub Copilot
+ * 
  * Released under the MIT license
  * https://opensource.org/licenses/mit-license.php
  */
@@ -11,7 +13,9 @@
 #include <arm_math.h>
 #include "common.h"
 #include "upsampling.h"
+#if ENABLE_SRC
 #include "fft_fir_core0.h"
+#endif
 
 // todo make descriptor strings should probably belong to the configs
 static char *descriptor_strings[] =
@@ -349,8 +353,8 @@ uint16_t __not_in_flash_func(usb_ep_data_acquire)(uint bit_depth, int16_t *ep, u
 												  float *buf_left_ch, float *buf_right_ch)
 {
 	uint sample_num;
-	uint16_t *u16_ep = (uint16_t *)ep; // 24bitデータ処理のため int16_t -> uint16_t 型に変更
-	volatile int32_t data = 0;
+	const uint8_t *byte_ep = (const uint8_t *)ep;
+	int32_t data;
 	uint length = 0;
 	uint count = 0;
 
@@ -362,9 +366,17 @@ uint16_t __not_in_flash_func(usb_ep_data_acquire)(uint bit_depth, int16_t *ep, u
 		sample_num = length;
 		while (sample_num--)
 		{
-			data = ((int32_t)(*u16_ep++) | ((int32_t)*u16_ep++ << 16)) >> 0;
+			data = (int32_t)((uint32_t)byte_ep[0] |
+							 ((uint32_t)byte_ep[1] << 8) |
+							 ((uint32_t)byte_ep[2] << 16) |
+							 ((uint32_t)byte_ep[3] << 24));
+			byte_ep += 4;
 			buf_left_ch[count] = (float)data;
-			data = ((int32_t)(*u16_ep++) | ((int32_t)*u16_ep++ << 16)) >> 0;
+			data = (int32_t)((uint32_t)byte_ep[0] |
+							 ((uint32_t)byte_ep[1] << 8) |
+							 ((uint32_t)byte_ep[2] << 16) |
+							 ((uint32_t)byte_ep[3] << 24));
+			byte_ep += 4;
 			buf_right_ch[count] = (float)data;
 			count++;
 		}
@@ -376,9 +388,17 @@ uint16_t __not_in_flash_func(usb_ep_data_acquire)(uint bit_depth, int16_t *ep, u
 		sample_num = length;
 		while (sample_num--)
 		{
-			data = ((int32_t)(*u16_ep++ << 8) | ((int32_t)*u16_ep << 24)) >> 0;
+			uint32_t raw_left = (uint32_t)byte_ep[0] |
+								((uint32_t)byte_ep[1] << 8) |
+								((uint32_t)byte_ep[2] << 16);
+			data = (int32_t)(raw_left << 8);
+			byte_ep += 3;
 			buf_left_ch[count] = (float)data;
-			data = ((int32_t)(*u16_ep++ & 0xff00) | ((int32_t)*u16_ep++ << 16)) >> 0;
+			uint32_t raw_right = (uint32_t)byte_ep[0] |
+								 ((uint32_t)byte_ep[1] << 8) |
+								 ((uint32_t)byte_ep[2] << 16);
+			data = (int32_t)(raw_right << 8);
+			byte_ep += 3;
 			buf_right_ch[count] = (float)data;
 			count++;
 		}
@@ -391,9 +411,9 @@ uint16_t __not_in_flash_func(usb_ep_data_acquire)(uint bit_depth, int16_t *ep, u
 		sample_num = length;
 		while (sample_num--)
 		{
-			data = ((int32_t)*ep++) << 16;
+			data = (int32_t)((uint32_t)(uint16_t)*ep++ << 16);
 			buf_left_ch[count] = (float)data;
-			data = ((int32_t)*ep++) << 16;
+			data = (int32_t)((uint32_t)(uint16_t)*ep++ << 16);
 			buf_right_ch[count] = (float)data;
 			count++;
 		}
@@ -578,7 +598,9 @@ static void audio_cmd_packet(struct usb_endpoint *ep)
 					clear_ringbuffer(&buffer_ep_Rch);
 					clear_ringbuffer(&buffer_upsr_data_Lch_0);
 					clear_ringbuffer(&buffer_upsr_data_Rch_0);
+#if ENABLE_SRC
 					clear_bq_filter_delay();
+#endif
 					renew_clock(is_high_power_mode);
 				}
 			}
@@ -598,9 +620,6 @@ static bool as_set_alternate(struct usb_interface *interface, uint alt)
 	assert(interface == &as_op_interface);
 	switch (alt)
 	{
-	case 3:
-		audio_state.bit_depth = 32;
-		break;
 	case 2:
 		audio_state.bit_depth = 24;
 		break;
@@ -612,7 +631,7 @@ static bool as_set_alternate(struct usb_interface *interface, uint alt)
 		break;
 	}
 	//    usb_warn("SET ALTERNATE %d, bit_depth = %d\n", alt, audio_state.bit_depth);
-	return alt < 4;
+	return alt < 3;
 }
 
 static bool do_set_current(struct usb_setup_packet *setup)
@@ -738,17 +757,20 @@ static void _as_audio_packet(struct usb_endpoint *ep)
 
 	static float ep_Lch[SIZE_EP_BUFFER];
 	static float ep_Rch[SIZE_EP_BUFFER];
+#if ENABLE_SRC
 	static uint32_t last_freq = 0;
 	static uint16_t last_ratio = 0;
 	static uint16_t last_ratio_core1 = 0;
 	static bool last_power = false;
 	static float fft_gain_ratio = 1.0f;
+#endif
 
 	// usb epデータコピー
 	length = usb_ep_data_acquire(audio_state.bit_depth, ep_in, length, ep_Lch, ep_Rch);
 
 	now_playing++; // この処理が来ているかどうかを確認するための変数
 
+#if ENABLE_SRC
 	bool power_mode = is_high_power_mode;
 	uint16_t ratio = get_ratio_upsampling_core0(audio_state.freq);
 	uint16_t ratio_core1 = get_ratio_upsampling_core1();
@@ -788,6 +810,9 @@ static void _as_audio_packet(struct usb_endpoint *ep)
 
 	float volume = audio_state.vol_float;
 	float scale = volume * DEFAULT_GAIN_RATIO * fft_gain_ratio;
+#else
+	float scale = audio_state.vol_float * DEFAULT_GAIN_RATIO;
+#endif
 	arm_scale_f32(ep_Lch, scale, ep_Lch, length);
 	arm_scale_f32(ep_Rch, scale, ep_Rch, length);
 

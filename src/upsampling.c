@@ -1,17 +1,20 @@
 /*
  * Copyright (c) 2025 ArqAlice
- *
+ * Modified for RP2040 by Takazine 2026
+ * Assisted by GitHub Copilot
+ * 
  * Released under the MIT license
  * https://opensource.org/licenses/mit-license.php
  */
 
 #include <arm_math.h>
 #include "upsampling.h"
-#include "debug_with_gpio.h"
 #include "ringbuffer.h"
 #include "common.h"
 #include "fft_fir_core0.h"
 #include "fft_fir_core1.h"
+
+#if ENABLE_SRC
 
 extern volatile bool is_high_power_mode;
 
@@ -527,3 +530,70 @@ fallback_iir:
     }
     return length;
 }
+
+#else
+
+#define NO_SRC_COPY_BLOCK_SIZE (128)
+
+static int32_t copy_left[NO_SRC_COPY_BLOCK_SIZE];
+static int32_t copy_right[NO_SRC_COPY_BLOCK_SIZE];
+
+void init_upsampling_filter(void)
+{
+}
+
+void clear_bq_filter_delay(void)
+{
+}
+
+void clear_core1_halfband_state(void)
+{
+}
+
+void clear_core1_polyphase_state(void)
+{
+}
+
+void __not_in_flash_func(upsampling_process_core0)(void)
+{
+    int64_t available = get_size_using(&buffer_ep_Lch);
+    int64_t available_right = get_size_using(&buffer_ep_Rch);
+    int64_t remain = get_size_remain(&buffer_upsr_data_Lch_0);
+    int64_t remain_right = get_size_remain(&buffer_upsr_data_Rch_0);
+
+    if (available_right < available)
+        available = available_right;
+    if (remain < available)
+        available = remain;
+    if (remain_right < available)
+        available = remain_right;
+    if (available > NO_SRC_COPY_BLOCK_SIZE)
+        available = NO_SRC_COPY_BLOCK_SIZE;
+    if (available <= 0)
+        return;
+
+    uint32_t count = (uint32_t)available;
+    uint32_t save = save_and_disable_interrupts();
+    ringbuf_read_array_no_spinlock(copy_left, count, &buffer_ep_Lch);
+    ringbuf_read_array_no_spinlock(copy_right, count, &buffer_ep_Rch);
+    restore_interrupts(save);
+
+    save = save_and_disable_interrupts();
+    ringbuf_write_array_spinlock(copy_left, count, &buffer_upsr_data_Lch_0);
+    ringbuf_write_array_spinlock(copy_right, count, &buffer_upsr_data_Rch_0);
+    restore_interrupts(save);
+}
+
+uint32_t __not_in_flash_func(upsampling_process_core1)(float *in_L, float *in_R, float *out_L, float *out_R, uint32_t length)
+{
+    memcpy(out_L, in_L, sizeof(float) * length);
+    memcpy(out_R, in_R, sizeof(float) * length);
+    return length;
+}
+
+uint32_t upsampling_core1_get_block_len(void)
+{
+    return 0;
+}
+
+#endif

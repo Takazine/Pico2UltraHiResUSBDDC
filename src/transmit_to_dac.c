@@ -1,6 +1,8 @@
 /*
 * Copyright (c) 2025 ArqAlice 
-*
+* Modified for RP2040 by Takazine 2026
+* Assisted by GitHub Copilot
+* 
 * Released under the MIT license
 * https://opensource.org/licenses/mit-license.php
 */
@@ -14,7 +16,9 @@
 
 static const PIO pio = pio0;
 static const uint sm = 0;
+static const uint mclk_sm = 1;
 static pio_sm_config sm_config;
+static pio_sm_config mclk_sm_config;
 static uint offset;
 
 #define DMA_TX_CHAIN_CHANNELS (2)
@@ -140,15 +144,22 @@ static void __not_in_flash_func(dma_tx_chain_service)(void)
     }
 }
 
+static uint32_t i2s_mclk_multiple(uint32_t sample_rate)
+{
+    return sample_rate > 48000u ? 128u : 256u;
+}
+
 void reset_i2s_freq(void)
 {
     I2S_freq_init(pio, sm, &sm_config, offset);
+    I2S_MCLK_freq_init(pio, mclk_sm, &mclk_sm_config, &sm_config, i2s_mclk_multiple(audio_state.freq));
 }
 
 void init_i2s_interface(void)
 {
     if(I2S_SLEWRATE_FAST_ENABLE)
     {
+        gpio_set_slew_rate(I2S_MCLK_PIN, GPIO_SLEW_RATE_FAST);
         gpio_set_slew_rate(I2S_DATA_PIN, GPIO_SLEW_RATE_FAST);
         gpio_set_slew_rate(I2S_SIDESET_BASE, GPIO_SLEW_RATE_FAST);
         gpio_set_slew_rate(I2S_SIDESET_BASE + 1, GPIO_SLEW_RATE_FAST);
@@ -156,6 +167,7 @@ void init_i2s_interface(void)
 
     if(I2S_STRENGTH_REINFORCE_ENABLE)
     {
+        gpio_set_drive_strength(I2S_MCLK_PIN, GPIO_DRIVE_STRENGTH_12MA);
         gpio_set_drive_strength(I2S_DATA_PIN, GPIO_DRIVE_STRENGTH_12MA);
         gpio_set_drive_strength(I2S_SIDESET_BASE, GPIO_DRIVE_STRENGTH_12MA);
         gpio_set_drive_strength(I2S_SIDESET_BASE + 1, GPIO_DRIVE_STRENGTH_12MA);
@@ -170,6 +182,8 @@ void init_i2s_interface(void)
     {
         I2S_32bit_program_init(pio, sm, I2S_DATA_PIN, I2S_SIDESET_BASE, AUDIO_INITIAL_FREQ, &sm_config, &offset);
     }
+
+    I2S_MCLK_program_init(pio, mclk_sm, I2S_MCLK_PIN, &sm_config, i2s_mclk_multiple(AUDIO_INITIAL_FREQ), &mclk_sm_config);
 
     reset_i2s_freq();
 
@@ -208,8 +222,10 @@ void __not_in_flash_func(pwm_wrap_handler)(void)
 // アップサンプリングに使用するメモリを静的確保
 static float from_core0_Lch[SIZE_DMA_TX_BUF / CORE1_UP_RATIO_MAX / 2];
 static float from_core0_Rch[SIZE_DMA_TX_BUF / CORE1_UP_RATIO_MAX / 2];
+#if ENABLE_SRC
 static float upsr_core1_Lch[SIZE_DMA_TX_BUF / 2];
 static float upsr_core1_Rch[SIZE_DMA_TX_BUF / 2];
+#endif
 
 // 転送用バッファを静的確保
 
@@ -248,6 +264,7 @@ void __not_in_flash_func(dma_tx_start)(void)
         // 入ってくるデータが枯渇した、またはDMA送信バッファに規定量以上データが蓄積されているときはデータ送信処理をしない
         if ((length > 0) && (dma_tx.using < SIZE_DMA_TX_BUF_STACK))
         {
+#if ENABLE_SRC
             uint32_t core1_block_len = upsampling_core1_get_block_len();
             int32_t max_in_len = (int32_t)(sizeof(from_core0_Lch) / sizeof(from_core0_Lch[0]));
             int32_t transmit_ref_size = (int32_t)(audio_state.freq * get_ratio_upsampling_core0(audio_state.freq) / 1000.0f * (CORE1_PROCESS_US / 1000.0f));
@@ -255,6 +272,9 @@ void __not_in_flash_func(dma_tx_start)(void)
                 transmit_ref_size = max_in_len;
             if (core1_block_len > 0 && transmit_ref_size < (int32_t)core1_block_len)
                 transmit_ref_size = (int32_t)core1_block_len;
+#else
+            int32_t transmit_ref_size = (int32_t)((audio_state.freq * CORE1_PROCESS_US) / 1000000u);
+#endif
         
                         while (dma_tx.using < SIZE_DMA_TX_BUF_STACK)
             {
@@ -265,30 +285,40 @@ void __not_in_flash_func(dma_tx_start)(void)
                     break;
 
                 int32_t chunk_len = saturation_i32(avail_len, transmit_ref_size, 0);
+#if ENABLE_SRC
                 if (core1_block_len > 0)
                 {
                     chunk_len = (chunk_len / (int32_t)core1_block_len) * (int32_t)core1_block_len;
                     if (chunk_len <= 0)
                         break;
                 }
+#endif
 
                 if (ringbuf_read_array_spinlock((int32_t*)from_core0_Lch, chunk_len, &buffer_upsr_data_Lch_0) < 0)
                     break;
                 if (ringbuf_read_array_spinlock((int32_t*)from_core0_Rch, chunk_len, &buffer_upsr_data_Rch_0) < 0)
                     break;
 
-                // Core1?????????????????????????????????250us????????????????)
+#if ENABLE_SRC
                 int32_t out_len = (int32_t)upsampling_process_core1(from_core0_Lch, from_core0_Rch, upsr_core1_Lch, upsr_core1_Rch, (uint32_t)chunk_len);
                 if (out_len <= 0)
                     break;
+#else
+                int32_t out_len = chunk_len;
+#endif
 
                 uint32_t wp = dma_tx.wp;
                 int32_t *tx_buf = (int32_t *)dma_tx.data[wp].tx_buf;
                 int count = 0;
                 for (int32_t i = 0; i < out_len; i++)
                 {
+#if ENABLE_SRC
                     tx_buf[count++] = (int32_t)upsr_core1_Lch[i];
                     tx_buf[count++] = (int32_t)upsr_core1_Rch[i];
+#else
+                    tx_buf[count++] = (int32_t)from_core0_Lch[i];
+                    tx_buf[count++] = (int32_t)from_core0_Rch[i];
+#endif
                 }
 
                 uint32_t save = save_and_disable_interrupts();

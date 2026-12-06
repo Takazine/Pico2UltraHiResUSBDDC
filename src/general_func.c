@@ -1,6 +1,8 @@
 /*
  * Copyright (c) 2025 ArqAlice
- *
+ * Modified for RP2040 by Takazine 2026
+ * Assisted by GitHub Copilot
+ * 
  * Released under the MIT license
  * https://opensource.org/licenses/mit-license.php
  */
@@ -15,6 +17,21 @@
 
 void renew_cpu_clock(bool is_high_power)
 {
+#if FIXED_HIGH_POWER_MODE
+	(void)is_high_power;
+	switch (audio_state.freq)
+	{
+	case 48000:
+	case 96000:
+		set_sys_clock_khz(SYS_CLOCK_KHZ_48K, true);
+		break;
+	case 44100:
+	case 88200:
+	default:
+		set_sys_clock_khz(SYS_CLOCK_KHZ_44K, true);
+		break;
+	}
+#else
 	// CPUクロックを再設定
 	switch (audio_state.freq)
 	{
@@ -56,6 +73,7 @@ void renew_cpu_clock(bool is_high_power)
 		}
 		break;
 	}
+#endif
 }
 
 void renew_clock(bool is_high_power)
@@ -90,6 +108,7 @@ void renew_clock(bool is_high_power)
 // times (clk_usb is independent of sys clock / vreg changes).
 void renew_clock_idle_down(bool enter)
 {
+#if ENABLE_IDLE_DOWN_CLOCK
 	// Core0の割り込みタイマを停止
 	cancel_timer0();
 
@@ -131,6 +150,9 @@ void renew_clock_idle_down(bool enter)
 
 	// PIO分周率を再設定（clk_sys 変更に必須）
 	reset_i2s_freq();
+#else
+	(void)enter;
+#endif
 }
 
 // DACを設定するためのI2C

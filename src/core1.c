@@ -22,17 +22,13 @@
 #include "transmit_to_dac.h"
 #include "upsampling.h"
 #include "ringbuffer.h"
-#include "debug_with_gpio.h"
 
 // Core1 wake-up alarm pool.
 //
 // IMPORTANT (why a dedicated pool is required):
 // The default alarm pool is backed by hardware alarm 0 (TIMER_IRQ_0). Its
-// handler dispatch and irq_set_enabled() live on whichever core created it
-// (Core0 here, via timer0), and irq_set_enabled() only affects the CALLING
-// core's NVIC on RP2350. A timer on the default pool therefore dispatches on
-// Core0 and NEVER wakes Core1 from WFI (this was the original failure: Core1
-// slept forever, DMA starved, no I2S output).
+// handler dispatch and irq_set_enabled() live on whichever core created it.
+// Creating this pool on Core1 ensures its alarm wakes Core1 from WFI.
 //
 // Fix: create a dedicated pool on an otherwise-unused hardware alarm (2 ->
 // TIMER_IRQ_2) WHILE RUNNING ON CORE1. irq_add_shared_handler/irq_set_enabled
@@ -50,7 +46,7 @@ static alarm_pool_t *core1_wake_pool = NULL;
 
 // One-shot wake callback: does nothing but generate the Core1 TIMER_IRQ_2
 // event that releases __wfi(). Returning 0 => alarm does not repeat.
-static int core1_wake_callback(__unused alarm_id_t id, __unused void *user_data)
+static int64_t core1_wake_callback(__unused alarm_id_t id, __unused void *user_data)
 {
 	return 0;
 }
