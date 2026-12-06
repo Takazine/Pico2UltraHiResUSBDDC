@@ -71,7 +71,7 @@
 - **マルチコア処理**  
   - Core0：USB受信・音量調整・リングバッファ間のコピー
   - Core1：リングバッファ読み出し・DMA・I²S送信
-- **SRC無効**（`ENABLE_SRC=OFF` が標準設定）
+- **SRC無効**（`ENABLE_SRC=OFF` が標準設定）  
 　- CPU負荷を低減するためSRC処理コードをプリプロセッサ命令にて削除
 - **USB制御**  
   - LUFAベースの USB Audio Class 実装
