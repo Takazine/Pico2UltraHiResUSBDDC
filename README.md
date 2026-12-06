@@ -45,14 +45,11 @@
 - **MCLK追加と低ジッター化**\
     Sysclock最適化によりフラクショナルN PLLの影響を排除して44.1KHz系のジッターを低減
 
-    - Before\
-<img src="image/RP2350_i2s.jpg" alt="RP2350 I2S" width="75%">
+    - **Before** 
+    <img src="image/RP2350_i2s.jpg" alt="RP2350 I2S" width="75%"> 
 
-
-    - After\
-<img src="image/RP2040_i2s.jpg" alt="RP2040 I2S" width="75%">
----
-
+    - **After** 
+    <img src="image/RP2040_i2s.jpg" alt="RP2040 I2S" width="75%"> 
 
 ---
 
@@ -128,9 +125,9 @@ DAC ENABLE(現在ははDisable)
 
 ## 📚 ライセンス
 
-MIT License  
-Copyright 2025 ArqAlice
-Modified for RP2040 by Takazine 2026
+MIT License \
+Copyright 2025 ArqAlice \
+Modified for RP2040 by Takazine 2026 \
 Assisted by GitHub Copilot
 ---
 
