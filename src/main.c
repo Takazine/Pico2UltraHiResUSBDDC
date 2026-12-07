@@ -222,9 +222,6 @@ int main(void)
 	vreg_set_voltage(V_CORE_HI);
 	sleep_ms(2);
 #endif
-	set_sys_clock_khz(SYS_CLOCK_KHZ_44K, true);
-	sleep_us(1);
-
 	// テストモード用ピンを有効化
 	if (TEST_MODE)
 	{
@@ -244,6 +241,9 @@ int main(void)
 	audio_state.freq = AUDIO_INITIAL_FREQ;
 	audio_state.bit_depth = 16;
 	audio_state.mute = false;
+
+	renew_cpu_clock(true);
+	sleep_us(1);
 
 	// パワーモード切り替え用
 #if !FIXED_HIGH_POWER_MODE

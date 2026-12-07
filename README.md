@@ -45,11 +45,11 @@
 - **MCLK追加と低ジッター化**\
     Sysclock最適化によりフラクショナルN PLLの影響を排除して44.1KHz系のジッターを低減
 
-    - **Before** 
-    <img src="image/RP2350_i2s.jpg" alt="RP2350 I2S" width="75%"> 
+    - **Before**  \
+      <img src="image/RP2350_i2s.jpg" alt="RP2350 I2S" width="75%"> 
 
-    - **After** 
-    <img src="image/RP2040_i2s.jpg" alt="RP2040 I2S" width="75%"> 
+    - **After**  \
+      <img src="image/RP2040_i2s.jpg" alt="RP2040 I2S" width="75%"> 
 
 ---
 
@@ -96,38 +96,37 @@
 
 ### ピンアサイン
 
-デフォルトでは以下のようになっています（Raspberry Pi Pico向け）
+デフォルトでは以下のようになっています（Raspberry Pi Pico / XIAO RP2040）
 
-I2S
-- I2S MCLK : GP0 (44.1/48kHz: fs x 256, 88.2/96kHz: fs x 128)
-- I2S DATA : GP26
-- I2S BCLK : GP27
-- I2S LRCK : GP28 (I2S_SIDESET_BASE + 1)
+- **I2S**  
+<img src="image/XIAO_RP2040_PIN.png" alt="RP2040 PORT" width="50%"> 
+  - I2S MCLK : GP8 (44.1/48kHz: fs x 256, 88.2/96kHz: fs x 128)
+  - I2S DATA : GP26
+  - I2S BCLK : GP27
+  - I2S LRCK : GP28 (I2S_SIDESET_BASE + 1)
 
-UART stdio output is disabled; GP0 is used for I2S MCLK.
-MCLK divider is derived from the I2S divider, preserving the exact MCLK/LRCK ratio.
+- **サンプルレート表示LED**  
+  - GP17 : 44.1kHz  
+  - GP16 : 48kHz  
+  - GP25 : 88.2kHz / 96kHz  
 
-サンプルレート表示LED（LOW点灯）:
-- GP17 : 44.1kHz
-- GP16 : 48kHz
-- GP25 : 88.2kHz / 96kHz
+- **I2C** (現在はDisable)
+  - SDA : GP6
+  - SCL : GP7
 
-I2C (現在はDisable)
-- SDA : GP6
-- SCL : GP7
-
-DAC ENABLE(現在ははDisable)
-- DAC ENABLE PIN : GP5
+- **DAC ENABLE** (現在ははDisable)
+  - DAC ENABLE PIN : GP5
 
 
 
 ---
 
 ## 📚 ライセンス
+
 MIT License  
 Copyright 2025 ArqAlice   
 Modified for RP2040 by Takazine 2026   
-Assisted by GitHub Copilot
+Assisted by GitHub Copilot  
 
 
 ---

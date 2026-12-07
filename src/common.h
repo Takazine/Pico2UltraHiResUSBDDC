@@ -58,7 +58,7 @@
 
 // I2S Pin : sideset0:BCLK, sideset1:LRCK (if No Changed)
 #define I2S_SIDESET_CHANGE (false)
-#define I2S_MCLK_PIN (0)
+#define I2S_MCLK_PIN (8)		// UART、I2Cと被らないポートに変更
 #define I2S_DATA_PIN (26)
 #define I2S_SIDESET_BASE (27)
 #define LED_FS_44100_PIN (17)
@@ -104,9 +104,9 @@
 
 // システムクロック
 // Previous RP2350 clock values: 336000 / 208000 kHz.
-#define SYS_CLOCK_KHZ_44K (98000)
+#define SYS_CLOCK_KHZ_44K (88200)
 #define SYS_CLOCK_KHZ_48K (96000)
-#define SYS_CLOCK_KHZ_LP_44K (98000)
+#define SYS_CLOCK_KHZ_LP_44K (88200)
 #define SYS_CLOCK_KHZ_LP_48K (96000)
 
 // Core Voltage
@@ -240,6 +240,7 @@ extern uint32_t calc_pwm_period_us(float period_us, uint16_t prescale);
 extern void setup_I2C(void);
 extern void volume_control(void);
 
+extern void renew_cpu_clock(bool is_high_power);
 extern void renew_clock(bool is_high_power);
 extern void renew_clock_idle_down(bool enter);
 extern void cancel_timer0(void);

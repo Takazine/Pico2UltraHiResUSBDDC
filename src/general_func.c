@@ -11,9 +11,35 @@
 #include "common.h"
 #include "hardware/vreg.h"
 #include "hardware/clocks.h"
+#include "hardware/pll.h"
 #include "hardware/i2c.h"
 #include "transmit_to_dac.h"
 #include "nonblocking_i2c.h"
+
+static void set_sys_clock_44k_family(uint32_t freq_khz)
+{
+	const uint32_t vco_hz = freq_khz * 10000u;
+	const uint32_t sys_hz = vco_hz / 10u;
+
+	// Keep clk_sys and peripherals on PLL_USB while reconfiguring PLL_SYS.
+	clock_configure_undivided(clk_sys,
+		CLOCKS_CLK_SYS_CTRL_SRC_VALUE_CLKSRC_CLK_SYS_AUX,
+		CLOCKS_CLK_SYS_CTRL_AUXSRC_VALUE_CLKSRC_PLL_USB,
+		USB_CLK_HZ);
+	pll_init(pll_sys, 2, vco_hz, 5, 2);
+	clock_configure_undivided(clk_ref,
+		CLOCKS_CLK_REF_CTRL_SRC_VALUE_XOSC_CLKSRC,
+		0,
+		XOSC_HZ);
+	clock_configure_undivided(clk_sys,
+		CLOCKS_CLK_SYS_CTRL_SRC_VALUE_CLKSRC_CLK_SYS_AUX,
+		CLOCKS_CLK_SYS_CTRL_AUXSRC_VALUE_CLKSRC_PLL_SYS,
+		sys_hz);
+	clock_configure_undivided(clk_peri,
+		0,
+		CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_CLKSRC_PLL_USB,
+		USB_CLK_HZ);
+}
 
 void renew_cpu_clock(bool is_high_power)
 {
@@ -28,7 +54,7 @@ void renew_cpu_clock(bool is_high_power)
 	case 44100:
 	case 88200:
 	default:
-		set_sys_clock_khz(SYS_CLOCK_KHZ_44K, true);
+		set_sys_clock_44k_family(SYS_CLOCK_KHZ_44K);
 		break;
 	}
 #else
@@ -61,12 +87,12 @@ void renew_cpu_clock(bool is_high_power)
 		{
 			vreg_set_voltage(V_CORE_HI);
 			busy_wait_us(100);
-			set_sys_clock_khz(SYS_CLOCK_KHZ_44K, true);
+			set_sys_clock_44k_family(SYS_CLOCK_KHZ_44K);
 			busy_wait_us(50);
 		}
 		else
 		{
-			set_sys_clock_khz(SYS_CLOCK_KHZ_LP_44K, true);
+			set_sys_clock_44k_family(SYS_CLOCK_KHZ_LP_44K);
 			busy_wait_us(100);
 			vreg_set_voltage(V_CORE_LO);
 			busy_wait_us(50);
@@ -129,7 +155,7 @@ void renew_clock_idle_down(bool enter)
 		case 88200:
 		case 44100:
 		default:
-			set_sys_clock_khz(SYS_CLOCK_KHZ_LP_44K, true);
+			set_sys_clock_44k_family(SYS_CLOCK_KHZ_LP_44K);
 			busy_wait_us(100);
 			vreg_set_voltage(V_CORE_LO);
 			busy_wait_us(50);
