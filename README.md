@@ -99,7 +99,7 @@
 デフォルトでは以下のようになっています（Raspberry Pi Pico / XIAO RP2040）
 
 - **I2S**  
-  - I2S MCLK : GP8 (44.1/48kHz: fs x 256, 88.2/96kHz: fs x 128) 
+  - I2S MCLK : GP2 (44.1/48kHz: fs x 256, 88.2/96kHz: fs x 128) 
   - I2S DATA : GP26 
   - I2S BCLK : GP27 
   - I2S LRCK : GP28 (I2S_SIDESET_BASE + 1)  
