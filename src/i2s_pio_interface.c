@@ -11,6 +11,7 @@
 #include "common.h"
 
 // PIO
+static uint mclk_program_offset;
 
 // I2S_16bit_program → 16bitI2S（主にTDA1543等のNOS用）
 // I2S_32bit_program → 32bitI2S（通常の32bitI2Sフォーマット）
@@ -35,7 +36,6 @@ void I2S_16bit_program_init(PIO pio, uint sm, uint data_pin, uint sideset_base, 
 	sm_config_set_clkdiv(&sm_config, div);
 
 	pio_sm_init(pio, sm, offset, &sm_config);
-	pio_sm_set_enabled(pio, sm, true);
 
 	*sm_config_out = sm_config;
 	*offset_out = offset;
@@ -61,7 +61,6 @@ void I2S_32bit_program_init(PIO pio, uint sm, uint data_pin, uint sideset_base, 
 	sm_config_set_clkdiv(&sm_config, div);
 
 	pio_sm_init(pio, sm, offset, &sm_config);
-	pio_sm_set_enabled(pio, sm, true);
 
 	*sm_config_out = sm_config;
 	*offset_out = offset;
@@ -87,7 +86,6 @@ void I2S_32bit_inv_program_init(PIO pio, uint sm, uint data_pin, uint sideset_ba
 	sm_config_set_clkdiv(&sm_config, div);
 
 	pio_sm_init(pio, sm, offset, &sm_config);
-	pio_sm_set_enabled(pio, sm, true);
 
 	*sm_config_out = sm_config;
 	*offset_out = offset;
@@ -101,7 +99,6 @@ void I2S_freq_init(PIO pio, uint sm, pio_sm_config *sm_config, uint offset)
 	float div = (float)clock_get_hz(clk_sys) / (float)((audio_state.freq * get_ratio_upsampling_core0(audio_state.freq) * get_ratio_upsampling_core1()) << 7u);
 	sm_config_set_clkdiv(sm_config, div);
 	pio_sm_init(pio, sm, offset, sm_config);
-	pio_sm_set_enabled(pio, sm, true);
 }
 
 static float I2S_MCLK_clkdiv(const pio_sm_config *i2s_sm_config, uint32_t mclk_multiple)
@@ -118,6 +115,7 @@ static float I2S_MCLK_clkdiv(const pio_sm_config *i2s_sm_config, uint32_t mclk_m
 void I2S_MCLK_program_init(PIO pio, uint sm, uint pin, const pio_sm_config *i2s_sm_config, uint32_t mclk_multiple, pio_sm_config *sm_config_out)
 {
 	uint offset = pio_add_program(pio, &audio_i2s_mclk_program);
+	mclk_program_offset = offset;
 	pio_sm_config sm_config = audio_i2s_mclk_program_get_default_config(offset);
 
 	pio_gpio_init(pio, pin);
@@ -127,7 +125,6 @@ void I2S_MCLK_program_init(PIO pio, uint sm, uint pin, const pio_sm_config *i2s_
 	sm_config_set_clkdiv(&sm_config, div);
 
 	pio_sm_init(pio, sm, offset, &sm_config);
-	pio_sm_set_enabled(pio, sm, true);
 
 	*sm_config_out = sm_config;
 }
@@ -136,5 +133,6 @@ void I2S_MCLK_freq_init(PIO pio, uint sm, pio_sm_config *sm_config, const pio_sm
 {
 	float div = I2S_MCLK_clkdiv(i2s_sm_config, mclk_multiple);
 	sm_config_set_clkdiv(sm_config, div);
-	pio_sm_set_clkdiv(pio, sm, div);
+	pio_sm_set_enabled(pio, sm, false);
+	pio_sm_init(pio, sm, mclk_program_offset, sm_config);
 }

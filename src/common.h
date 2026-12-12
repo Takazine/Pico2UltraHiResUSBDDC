@@ -58,7 +58,7 @@
 
 // I2S Pin : sideset0:BCLK, sideset1:LRCK (if No Changed)
 #define I2S_SIDESET_CHANGE (false)
-#define I2S_MCLK_PIN (8)		// UART、I2Cと被らないポートに変更
+#define I2S_MCLK_PIN (2)		// UART、I2Cと被らないポートに変更
 #define I2S_DATA_PIN (26)
 #define I2S_SIDESET_BASE (27)
 #define LED_FS_44100_PIN (17)
